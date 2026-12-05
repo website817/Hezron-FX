@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HEZRON AI FOREX TRADER</title>
+<style>
+:root{--bg:#0b1020;--card:#141b34;--tx:#e6ebff;--mut:#8a94b8;--g:#22c55e;--r:#ef4444;--b:#3b82f6}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid #222b4d}
+.badge{padding:3px 10px;border-radius:99px;font-size:12px;background:#1e293b}.demo{color:var(--g)}.live{color:var(--r)}
+main{padding:12px;display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.card{background:var(--card);border-radius:12px;padding:14px;overflow-x:auto}.card h3{margin:0 0 8px;font-size:13px;color:var(--mut);text-transform:uppercase}
+.big{font-size:26px;font-weight:700}.pos{color:var(--g)}.neg{color:var(--r)}table{width:100%;font-size:13px;border-collapse:collapse}td,th{padding:4px 6px;text-align:left}
+button{background:var(--b);color:#fff;border:0;border-radius:8px;padding:8px 12px;cursor:pointer}button.kill{background:var(--r);font-weight:700}
+input{padding:8px;border-radius:8px;border:1px solid #334;background:#0b1020;color:var(--tx);margin:4px 0;width:100%}
+#login{max-width:340px;margin:12vh auto}.sig{display:flex;justify-content:space-between;border-bottom:1px solid #222b4d;padding:5px 0;font-size:13px}
+</style></head><body>
+<div id="login" class="card"><h3>Admin login</h3><input id="u" value="admin"><input id="p" type="password" placeholder="password">
+<button onclick="login()">Sign in</button><p id="err" class="neg"></p></div>
+<div id="app" hidden>
+<header><b>HEZRON AI FOREX TRADER</b><span><span id="mode" class="badge"></span> <span id="sus" class="badge neg" hidden></span>
+<button class="kill" onclick="kill()">EMERGENCY STOP</button></span></header>
+<main>
+<div class="card"><h3>Balance</h3><div class="big" id="bal"></div><small id="eq"></small></div>
+<div class="card"><h3>Performance</h3>Daily <b id="dp"></b> · Weekly <b id="wp"></b> · Monthly <b id="mp"></b><br>Win rate <b id="wr"></b> · Closed <b id="cl"></b></div>
+<div class="card"><h3>Risk</h3>Drawdown <b id="dd"></b>% · Daily loss <b id="dl"></b>%<br><small id="sr"></small></div>
+<div class="card"><h3>Mode &amp; Pairs</h3><button onclick="setMode('manual')">Manual</button> <button onclick="setMode('auto')">Auto (demo)</button><div id="pairs" style="margin-top:8px"></div></div>
+<div class="card" style="grid-column:1/-1"><h3>Live signals / AI analysis</h3><div id="sigs"></div></div>
+<div class="card" style="grid-column:1/-1"><h3>Pending (needs your confirmation)</h3><div id="pend"></div></div>
+<div class="card" style="grid-column:1/-1"><h3>Open trades</h3><table id="open"></table></div>
+<div class="card" style="grid-column:1/-1"><h3>Trade history</h3><table id="hist"></table></div>
+</main></div>
+<script>
+let T=null,PAIRS={};const $=i=>document.getElementById(i);const H=()=>({'Authorization':'Bearer '+T,'Content-Type':'application/json'});
+const cls=v=>v>=0?'pos':'neg';const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function login(){const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('u').value,password:$('p').value})});
+ if(!r.ok){$('err').textContent='Login failed';return}T=(await r.json()).token;$('login').hidden=true;$('app').hidden=false;start()}
+async function api(p,m='GET',b){const r=await fetch(p,{method:m,headers:H(),body:b?JSON.stringify(b):undefined});if(r.status==401)location.reload();return r.json()}
+async function kill(){if(confirm('Close all positions and halt trading?'))await api('/api/emergency-stop','POST')}
+async function setMode(m){await api('/api/mode','POST',{mode:m})}
+async function tog(s,a){await api('/api/pairs','POST',{symbol:s,active:a})}
+async function conf(id){if(confirm('Execute this order?'))await api('/api/confirm/'+id,'POST')}
+function render(s){$('bal').textContent='$'+s.account.balance.toLocaleString();$('eq').textContent='Equity $'+s.account.equity+' · unrealized '+s.account.unrealized;
+ const m=$('mode');m.textContent=s.broker_mode+' · '+s.mode;m.className='badge '+(s.broker_mode=='DEMO'?'demo':'live');
+ $('sus').hidden=!s.suspended;$('sus').textContent='SUSPENDED: '+s.suspend_reason;
+ for(const [k,v] of [['dp',s.daily_pnl],['wp',s.weekly_pnl],['mp',s.monthly_pnl]]){$(k).textContent=v;$(k).className=cls(v)}
+ $('wr').textContent=s.win_rate==null?'n/a':(s.win_rate*100).toFixed(1)+'%';$('cl').textContent=s.closed;$('dd').textContent=s.drawdown_pct;$('dl').textContent=s.daily_loss_pct;
+ $('sr').textContent='Open exposure: '+s.open_trades.length+' trade(s)';
+ $('pairs').innerHTML=Object.keys(PAIRS).map(p=>`<label style="display:inline-block;margin:2px 8px 2px 0"><input type=checkbox style="width:auto" ${s.active_pairs.includes(p)?'checked':''} onchange="tog('${p}',this.checked)"> ${p}</label>`).join('');
+ $('sigs').innerHTML=Object.entries(s.signals).map(([k,v])=>`<div class=sig><span><b>${esc(k)}</b> ${esc(v.action)} · conf ${v.confidence}</span><span style="color:var(--mut)">${esc(v.blocked||v.reasons.join(' | '))}</span></div>`).join('')||'No signals yet';
+ $('pend').innerHTML=Object.entries(s.pending).map(([id,o])=>`<div class=sig><span>${esc(o.side)} ${esc(o.symbol)} ${o.lots} lots SL ${o.sl.toFixed(5)} TP ${o.tp.toFixed(5)}</span><button onclick="conf('${esc(id)}')">Confirm</button></div>`).join('')||'None';
+ $('open').innerHTML='<tr><th>Symbol<th>Side<th>Lots<th>Entry<th>SL<th>TP</tr>'+s.open_trades.map(t=>`<tr><td>${esc(t.symbol)}<td>${esc(t.side)}<td>${t.lots}<td>${t.entry}<td>${t.sl}<td>${t.tp}</tr>`).join('')}
+async function start(){PAIRS=await api('/api/pairs');const w=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/ws?token='+T);
+ w.onmessage=e=>render(JSON.parse(e.data));setInterval(async()=>{const h=await api('/api/trades');$('hist').innerHTML='<tr><th>Symbol<th>Side<th>Lots<th>PnL<th>Mode</tr>'+h.map(t=>`<tr><td>${esc(t.symbol)}<td>${esc(t.side)}<td>${t.lots}<td class="${cls(t.pnl||0)}">${t.pnl??''}<td>${esc(t.mode)}</tr>`).join('')},5000)}
+</script></body></html>

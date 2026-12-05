@@ -1,0 +1,9 @@
+pandas
+numpy
+scikit-learn
+fastapi
+uvicorn[standard]
+cryptography
+pydantic
+# Windows only, for MetaTrader 5:
+# MetaTrader5
